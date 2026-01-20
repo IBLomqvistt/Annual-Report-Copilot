@@ -1,0 +1,24 @@
+# Environment variables (contains secret API keys!)
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+.venv/
+
+# Uploaded PDFs (too large for git)
+data/reports/*.pdf
+*.pdf
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
