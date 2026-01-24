@@ -2,12 +2,56 @@
  * API Client - Centralized API calls for the Annual Report Analyzer
  *
  * Handles all backend communication with proper typing.
+ * Supports Clerk authentication when available.
  */
-
-import { getUserId } from './userSession';
 
 // API base URL - uses environment variable in production, localhost in development
 export const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
+
+// ============== Auth Token Management ==============
+
+// Global token getter - set this from your React component using useAuth()
+let authTokenGetter: (() => Promise<string | null>) | null = null;
+
+/**
+ * Set the auth token getter function (call this from your app's root component)
+ * @param getter - A function that returns the Clerk auth token
+ */
+export function setAuthTokenGetter(getter: () => Promise<string | null>) {
+  authTokenGetter = getter;
+}
+
+/**
+ * Get the current auth token (if available)
+ */
+async function getAuthToken(): Promise<string | null> {
+  if (!authTokenGetter) return null;
+  try {
+    return await authTokenGetter();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build headers for API requests
+ * Includes Authorization header if auth token is available
+ */
+async function buildHeaders(includeContentType = true): Promise<HeadersInit> {
+  const headers: HeadersInit = {};
+
+  if (includeContentType) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  // Add auth token if available
+  const token = await getAuthToken();
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+
+  return headers;
+}
 
 // ============== Types ==============
 
@@ -66,11 +110,12 @@ export async function uploadFile(file: File): Promise<UploadedFile> {
   const formData = new FormData();
   formData.append("file", file);
 
+  // Don't include Content-Type for FormData (browser sets it with boundary)
+  const headers = await buildHeaders(false);
+
   const response = await fetch(`${API_BASE}/upload`, {
     method: "POST",
-    headers: {
-      "X-User-Id": getUserId(),
-    },
+    headers,
     body: formData,
   });
 
@@ -86,12 +131,11 @@ export async function uploadFile(file: File): Promise<UploadedFile> {
  * Ask a question (legacy endpoint, works without conversation)
  */
 export async function askQuestion(question: string, conversationId?: string): Promise<AskResponse> {
+  const headers = await buildHeaders();
+
   const response = await fetch(`${API_BASE}/ask`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-User-Id": getUserId(),
-    },
+    headers,
     body: JSON.stringify({
       question,
       conversation_id: conversationId
@@ -110,12 +154,11 @@ export async function askQuestion(question: string, conversationId?: string): Pr
  * Create a new conversation
  */
 export async function createConversation(title?: string): Promise<Conversation> {
+  const headers = await buildHeaders();
+
   const response = await fetch(`${API_BASE}/conversations`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-User-Id": getUserId(),
-    },
+    headers,
     body: JSON.stringify({ title }),
   });
 
@@ -131,10 +174,10 @@ export async function createConversation(title?: string): Promise<Conversation> 
  * Get all conversations
  */
 export async function getConversations(skip = 0, limit = 50): Promise<Conversation[]> {
+  const headers = await buildHeaders(false);
+
   const response = await fetch(`${API_BASE}/conversations?skip=${skip}&limit=${limit}`, {
-    headers: {
-      "X-User-Id": getUserId(),
-    },
+    headers,
   });
 
   if (!response.ok) {
@@ -149,10 +192,10 @@ export async function getConversations(skip = 0, limit = 50): Promise<Conversati
  * Get a single conversation with all messages
  */
 export async function getConversation(id: string): Promise<ConversationDetail> {
+  const headers = await buildHeaders(false);
+
   const response = await fetch(`${API_BASE}/conversations/${id}`, {
-    headers: {
-      "X-User-Id": getUserId(),
-    },
+    headers,
   });
 
   if (!response.ok) {
@@ -167,12 +210,11 @@ export async function getConversation(id: string): Promise<ConversationDetail> {
  * Update a conversation's title
  */
 export async function updateConversation(id: string, title: string): Promise<Conversation> {
+  const headers = await buildHeaders();
+
   const response = await fetch(`${API_BASE}/conversations/${id}`, {
     method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-      "X-User-Id": getUserId(),
-    },
+    headers,
     body: JSON.stringify({ title }),
   });
 
@@ -188,11 +230,11 @@ export async function updateConversation(id: string, title: string): Promise<Con
  * Delete a conversation
  */
 export async function deleteConversation(id: string): Promise<void> {
+  const headers = await buildHeaders(false);
+
   const response = await fetch(`${API_BASE}/conversations/${id}`, {
     method: "DELETE",
-    headers: {
-      "X-User-Id": getUserId(),
-    },
+    headers,
   });
 
   if (!response.ok) {
@@ -205,12 +247,11 @@ export async function deleteConversation(id: string): Promise<void> {
  * Send a message in a conversation and get AI response
  */
 export async function sendMessage(conversationId: string, content: string): Promise<Message> {
+  const headers = await buildHeaders();
+
   const response = await fetch(`${API_BASE}/conversations/${conversationId}/messages`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-User-Id": getUserId(),
-    },
+    headers,
     body: JSON.stringify({ content }),
   });
 
@@ -226,10 +267,10 @@ export async function sendMessage(conversationId: string, content: string): Prom
  * Get list of uploaded reports
  */
 export async function getReports(): Promise<{ count: number; reports: string[] }> {
+  const headers = await buildHeaders(false);
+
   const response = await fetch(`${API_BASE}/reports`, {
-    headers: {
-      "X-User-Id": getUserId(),
-    },
+    headers,
   });
 
   if (!response.ok) {

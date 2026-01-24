@@ -176,7 +176,7 @@ def create_annual_report_agent(
     )
 
     logger.info("LangGraph agent created successfully")
-    return agent
+    return agent, tools  # Return tools too so we can access source_details
 
 
 # =============================================================================
@@ -230,7 +230,15 @@ def run_agent(
     logger.info(f"Running agent for question: '{question[:50]}...'")
 
     # === CREATE AGENT ===
-    agent = create_annual_report_agent(namespace=namespace)
+    agent, tools = create_annual_report_agent(namespace=namespace)
+
+    # Find RAGSearchTool for extracting source_details later
+    rag_tool = next((t for t in tools if t.name == "rag_search"), None)
+
+    # Reset tool state to accumulate fresh source_details for this run
+    if rag_tool:
+        rag_tool.reset_source_details()
+        logger.info("Reset RAG tool source_details for new agent run")
 
     # === BUILD MESSAGE LIST ===
     # LangGraph expects a list of messages
@@ -296,9 +304,56 @@ def run_agent(
 
         logger.info(f"Agent completed. Sources: {list(sources)}")
 
+        # Collect source_details from RAG tool for citation tooltips
+        source_details = []
+        if rag_tool and hasattr(rag_tool, '_last_source_details'):
+            source_details = rag_tool._last_source_details
+            logger.info(f"Collected {len(source_details)} source_details from RAG tool")
+        else:
+            logger.warning(f"RAG tool not found or no _last_source_details. rag_tool={rag_tool}")
+
+        # Filter and RENUMBER citations to be sequential [1], [2], [3]...
+        print(f"[DEBUG] source_details count: {len(source_details)}")
+        if source_details:
+            # Find citations in order of first appearance
+            citation_pattern = r'\[(\d+)\]'
+            seen = set()
+            used_citations_ordered = []
+            for match in re.findall(citation_pattern, answer):
+                cid = int(match)
+                if cid not in seen:
+                    seen.add(cid)
+                    used_citations_ordered.append(cid)
+
+            print(f"[DEBUG] used_citations_ordered: {used_citations_ordered}")
+
+            if used_citations_ordered:
+                # Create mapping: old_id -> new_id (1-indexed)
+                id_mapping = {old: new for new, old in enumerate(used_citations_ordered, 1)}
+                print(f"[DEBUG] id_mapping: {id_mapping}")
+
+                # Filter and renumber source_details
+                source_details = [
+                    {**detail, "citation_id": id_mapping[detail["citation_id"]]}
+                    for detail in source_details
+                    if detail.get("citation_id") in id_mapping
+                ]
+                # Sort by new citation_id
+                source_details.sort(key=lambda x: x["citation_id"])
+
+                # Update answer text: replace [old] with [new]
+                print(f"[DEBUG] Answer BEFORE renumber: {answer[:200]}...")
+                for old_id, new_id in sorted(id_mapping.items(), key=lambda x: -x[0]):
+                    answer = answer.replace(f"[{old_id}]", f"[§{new_id}§]")
+                answer = answer.replace("§", "")  # Remove temp markers
+                print(f"[DEBUG] Answer AFTER renumber: {answer[:200]}...")
+
+                logger.info(f"Renumbered {len(source_details)} citations: {id_mapping}")
+
         return {
             "answer": answer,
             "sources": list(sources),
+            "source_details": source_details,
             "intermediate_steps": intermediate_steps
         }
 
@@ -307,6 +362,7 @@ def run_agent(
         return {
             "answer": f"I encountered an error while processing your question: {str(e)}",
             "sources": [],
+            "source_details": [],
             "intermediate_steps": []
         }
 

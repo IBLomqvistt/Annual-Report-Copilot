@@ -29,7 +29,7 @@ that text to formulate its answer with proper citations.
 import logging
 from typing import Optional, Type
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 from langchain_core.tools import BaseTool
 from langchain_core.callbacks import CallbackManagerForToolRun
 
@@ -80,20 +80,18 @@ class RAGSearchInput(BaseModel):
     )
 
     fiscal_quarter: Optional[str] = Field(
-        default="Q3",
+        default=None,
         description=(
             "Filter by fiscal quarter. Options: Q1, Q2, Q3, or FY (for annual 10-K). "
-            "Default: Q3 (most recent quarterly data). "
-            "ALWAYS use the same quarter when comparing multiple companies!"
+            "Only use if documents have fiscal_quarter metadata."
         )
     )
 
     fiscal_year: Optional[int] = Field(
-        default=2025,
+        default=None,
         description=(
             "Filter by fiscal year. Options: 2023, 2024, or 2025. "
-            "Default: 2025 (most recent data). "
-            "ALWAYS use the same year when comparing multiple companies!"
+            "Only use if documents have fiscal_year metadata."
         )
     )
 
@@ -138,29 +136,16 @@ class RAGSearchTool(BaseTool):
     The agent might think: "I'll use rag_search to find revenue data"
     """
 
-    description: str = """Search SEC filings (10-K, 10-Q) for company financial data.
+    description: str = """Search uploaded SEC filings and annual reports for company financial data.
 
-COVERAGE: PLTR, SNOW, DDOG, MDB, CRWD (Q1 2023 - Q3 2025)
+HOW TO USE:
+- query: The topic you want (e.g., "Snowflake revenue", "Datadog growth", "MongoDB customers")
+- top_k: Number of results (default 10, increase for broader searches)
 
-HOW TO USE - ALWAYS specify filters:
-1. query: The METRIC you want (revenue, margin, ARR, growth)
-2. company_ticker: Which company (PLTR, SNOW, DDOG, MDB, CRWD)
-3. fiscal_quarter: Q3 (default), Q1, Q2, or FY
-4. fiscal_year: 2025 (default), 2024, or 2023
+EXAMPLE:
+rag_search(query="Snowflake revenue growth", top_k=10)
 
-CORRECT USAGE:
-rag_search(query="revenue growth", company_ticker="PLTR", fiscal_quarter="Q3", fiscal_year=2025)
-
-WRONG USAGE:
-rag_search(query="PLTR revenue Q3 2025")  # DON'T put company/time in query!
-
-FOR COMPARISONS - search each company with SAME quarter:
-1. rag_search(query="revenue", company_ticker="PLTR", fiscal_quarter="Q3", fiscal_year=2025)
-2. rag_search(query="revenue", company_ticker="SNOW", fiscal_quarter="Q3", fiscal_year=2025)
-3. rag_search(query="revenue", company_ticker="DDOG", fiscal_quarter="Q3", fiscal_year=2025)
-...
-
-Returns text chunks with [1], [2], [3] citations. ALWAYS cite in your answer."""
+Returns text chunks with [1], [2], [3] citation markers. ALWAYS cite these in your answer."""
     """
     The description the agent reads to decide when to use this tool.
 
@@ -191,6 +176,10 @@ Returns text chunks with [1], [2], [3] citations. ALWAYS cite in your answer."""
     namespace: str = ""
     """User namespace for Pinecone data isolation (multi-tenant support)."""
 
+    # Store structured source details accumulated across ALL searches in one agent run
+    _last_source_details: list = PrivateAttr(default_factory=list)
+    _citation_counter: int = PrivateAttr(default=0)
+
     def __init__(self, namespace: str = "", **kwargs):
         """
         Initialize the tool with optional namespace.
@@ -210,13 +199,79 @@ Returns text chunks with [1], [2], [3] citations. ALWAYS cite in your answer."""
         super().__init__(**kwargs)
         self.namespace = namespace
 
+    def reset_source_details(self):
+        """
+        Reset source details and citation counter.
+        Call this at the START of each agent run to clear previous state.
+        This allows accumulation across multiple tool calls within ONE run.
+        """
+        self._last_source_details = []
+        self._citation_counter = 0
+
+    def _create_preview(self, content: str, query: str = "", max_length: int = 800) -> str:
+        """
+        Create a preview from document content.
+        If query is provided, find the most relevant section instead of just the start.
+        """
+        import re
+
+        # Clean up whitespace
+        text = ' '.join(content.split())
+
+        # If no query or short content, just truncate from start
+        if not query or len(text) <= max_length:
+            if len(text) > max_length:
+                truncated = text[:max_length]
+                last_space = truncated.rfind(' ')
+                if last_space > max_length * 0.6:
+                    truncated = truncated[:last_space]
+                text = truncated + "..."
+            return text if text.strip() else "Financial data from SEC filing"
+
+        # Split into sentences for smart extraction
+        sentences = re.split(r'(?<=[.!?])\s+', text)
+        if len(sentences) <= 1:
+            # No sentence breaks, fall back to truncation
+            return text[:max_length] + "..." if len(text) > max_length else text
+
+        # Score each sentence by query term matches
+        query_terms = [t.lower() for t in query.split() if len(t) > 2]
+        best_idx = 0
+        best_score = 0
+
+        for idx, sentence in enumerate(sentences):
+            sentence_lower = sentence.lower()
+            # Count matching terms
+            score = sum(1 for term in query_terms if term in sentence_lower)
+            # Bonus for numbers (financial data like $1.18B, 63%, etc.)
+            if re.search(r'\$?\d+\.?\d*[BMK%]?', sentence):
+                score += 0.5
+            if score > best_score:
+                best_score = score
+                best_idx = idx
+
+        # Build excerpt: best sentence + 2 before + 2 after for context
+        start = max(0, best_idx - 2)
+        end = min(len(sentences), best_idx + 3)
+        excerpt = ' '.join(sentences[start:end])
+
+        # Truncate if still too long
+        if len(excerpt) > max_length:
+            excerpt = excerpt[:max_length]
+            last_space = excerpt.rfind(' ')
+            if last_space > max_length * 0.6:
+                excerpt = excerpt[:last_space]
+            excerpt += "..."
+
+        return excerpt if excerpt.strip() else "Financial data from SEC filing"
+
     def _run(
         self,
         query: str,
         top_k: int = 10,
         company_ticker: Optional[str] = None,
-        fiscal_quarter: Optional[str] = "Q3",
-        fiscal_year: Optional[int] = 2025,
+        fiscal_quarter: Optional[str] = None,
+        fiscal_year: Optional[int] = None,
         run_manager: Optional[CallbackManagerForToolRun] = None
     ) -> str:
         """
@@ -241,7 +296,8 @@ Returns text chunks with [1], [2], [3] citations. ALWAYS cite in your answer."""
         Returns:
             Formatted string with search results and citation info
         """
-        logger.info(f"RAG Search: query='{query}', ticker={company_ticker}, quarter={fiscal_quarter}, year={fiscal_year}")
+        logger.info(f"RAG Search called: query='{query}', top_k={top_k}, ticker={company_ticker}, quarter={fiscal_quarter}, year={fiscal_year}")
+        print(f"[DEBUG] RAG Search: query='{query}', ticker={company_ticker}, quarter={fiscal_quarter}, year={fiscal_year}")
 
         # Build metadata filter from params
         metadata_filter = {}
@@ -295,17 +351,39 @@ Returns text chunks with [1], [2], [3] citations. ALWAYS cite in your answer."""
         # === STEP 4: FORMAT RESULTS WITH CITATIONS ===
         # The agent needs to know which source each piece of info came from
         # so it can properly cite [1], [2], etc. in its answer
+        # NOTE: We ACCUMULATE across calls, don't reset here!
         results = []
-        for i, doc in enumerate(documents, 1):
+        start_citation = self._citation_counter + 1  # Continue from last call
+
+        for i, doc in enumerate(documents):
+            # Use GLOBAL counter for citation IDs (accumulates across calls)
+            self._citation_counter += 1
+            citation_id = self._citation_counter
+
             source = doc.metadata.get("source", "Unknown")
             page = doc.metadata.get("page", "?")
+            content = doc.page_content
 
             # Citation marker that matches what we tell Claude to use
-            citation = f"[{i}]"
+            citation = f"[{citation_id}]"
             header = f"{citation} Source: {source}, Page {page}"
 
             # Include the full chunk text
-            results.append(f"{header}\n{doc.page_content}")
+            results.append(f"{header}\n{content}")
+
+            # Store structured source details for frontend tooltips
+            # Clean up content for preview - find meaningful text, skip table data
+            preview = self._create_preview(content, query=query)
+
+            self._last_source_details.append({
+                "citation_id": citation_id,
+                "filename": source,
+                "page": doc.metadata.get("page", None),
+                "chunk_index": doc.metadata.get("chunk_index", None),
+                "text_preview": preview
+            })
+
+        logger.info(f"RAG Search completed. Total source_details: {len(self._last_source_details)} (this call added {len(documents)})")
 
         # Join results with clear separators
         formatted_results = "\n\n---\n\n".join(results)
@@ -313,9 +391,10 @@ Returns text chunks with [1], [2], [3] citations. ALWAYS cite in your answer."""
         # === STEP 5: ADD SUMMARY HEADER ===
         # Tell the agent what sources were found (helps with reasoning)
         sources_found = list(set(doc.metadata.get("source", "Unknown") for doc in documents))
+        end_citation = self._citation_counter
         header = (
             f"Found {len(documents)} relevant chunks from: {', '.join(sources_found)}\n"
-            f"Use citation markers [1] through [{len(documents)}] when referencing this information.\n\n"
+            f"Use citation markers [{start_citation}] through [{end_citation}] when referencing this information.\n\n"
         )
 
         return header + formatted_results
@@ -325,8 +404,8 @@ Returns text chunks with [1], [2], [3] citations. ALWAYS cite in your answer."""
         query: str,
         top_k: int = 10,
         company_ticker: Optional[str] = None,
-        fiscal_quarter: Optional[str] = "Q3",
-        fiscal_year: Optional[int] = 2025,
+        fiscal_quarter: Optional[str] = None,
+        fiscal_year: Optional[int] = None,
         run_manager: Optional[CallbackManagerForToolRun] = None
     ) -> str:
         """

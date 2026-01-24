@@ -24,6 +24,7 @@ import shutil
 import traceback
 import uuid
 from datetime import datetime
+from typing import Optional
 from fastapi import FastAPI, UploadFile, File, HTTPException, Depends, BackgroundTasks, Header
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,6 +32,7 @@ import json
 from sqlalchemy.orm import Session
 
 from config import validate_config, ANALYZE_IMAGES
+from auth import get_current_user, get_user_namespace
 from pdf_processor import process_pdf_text_only, get_all_pdfs
 from embeddings import add_documents_to_store
 from rag_chain import ask_question, ask_with_history
@@ -87,7 +89,7 @@ def health_check():
 async def upload_pdf(
     file: UploadFile = File(...),
     background_tasks: BackgroundTasks = None,
-    x_user_id: str = Header(default="")
+    user: Optional[dict] = Depends(get_current_user)
 ):
     """
     Upload a PDF annual report.
@@ -101,8 +103,14 @@ async def upload_pdf(
 
     After this, you can ask questions about the report!
     Image data will be added once background processing completes.
+
+    Authentication is optional but recommended - authenticated users get
+    data isolation via their user_id as namespace.
     """
     try:
+        # Get namespace from authenticated user (or empty for anonymous)
+        namespace = get_user_namespace(user)
+
         # Check if it's a PDF
         if not file.filename.lower().endswith(".pdf"):
             raise HTTPException(status_code=400, detail="Only PDF files are allowed")
@@ -120,13 +128,13 @@ async def upload_pdf(
         documents = process_pdf_text_only(file_path)
 
         # Store in Pinecone (using user_id as namespace for data isolation)
-        chunks_added = add_documents_to_store(documents, namespace=x_user_id)
+        chunks_added = add_documents_to_store(documents, namespace=namespace)
 
         # Queue image analysis for background processing
         image_analysis_status = "disabled"
         if ANALYZE_IMAGES and background_tasks:
             create_task(file.filename, file_path)
-            background_tasks.add_task(analyze_images_background, file_path, file.filename, x_user_id)
+            background_tasks.add_task(analyze_images_background, file_path, file.filename, namespace)
             image_analysis_status = "processing"
 
         return UploadResponse(
@@ -159,13 +167,13 @@ async def get_upload_status(filename: str):
 async def ask(
     request: QuestionRequest,
     db: Session = Depends(get_db),
-    x_user_id: str = Header(default="")
+    user: Optional[dict] = Depends(get_current_user)
 ):
     """
     Ask a question about your uploaded annual reports.
 
     Optionally include a conversation_id to maintain context across messages.
-    Uses X-User-Id header for data isolation (searches only user's documents).
+    Authentication is optional - authenticated users get data isolation.
 
     Example questions:
     - "What was Apple's total revenue in 2023?"
@@ -173,6 +181,9 @@ async def ask(
     - "Compare the profit margins across the reports"
     """
     try:
+        # Get namespace from authenticated user (or empty for anonymous)
+        namespace = get_user_namespace(user)
+
         if not request.question.strip():
             raise HTTPException(status_code=400, detail="Question cannot be empty")
 
@@ -187,11 +198,11 @@ async def ask(
                     {"role": msg.role, "content": msg.content}
                     for msg in conversation.messages
                 ]
-                result = ask_with_history(request.question, history, namespace=x_user_id)
+                result = ask_with_history(request.question, history, namespace=namespace)
             else:
-                result = ask_question(request.question, namespace=x_user_id)
+                result = ask_question(request.question, namespace=namespace)
         else:
-            result = ask_question(request.question, namespace=x_user_id)
+            result = ask_question(request.question, namespace=namespace)
 
         return QuestionResponse(
             answer=result["answer"],
@@ -361,11 +372,11 @@ def delete_conversation(conversation_id: str, db: Session = Depends(get_db)):
 
 
 @app.post("/conversations/{conversation_id}/messages", response_model=MessageResponse)
-def send_message(
+async def send_message(
     conversation_id: str,
     request: MessageCreate,
     db: Session = Depends(get_db),
-    x_user_id: str = Header(default="")
+    user: Optional[dict] = Depends(get_current_user)
 ):
     """
     Send a message in a conversation and get an AI response.
@@ -375,8 +386,14 @@ def send_message(
     2. Retrieves conversation history
     3. Generates an AI response with context (searches only user's documents)
     4. Saves and returns the AI response
+
+    Authentication is optional but recommended - authenticated users get
+    data isolation via their user_id as namespace.
     """
     try:
+        # Get namespace from authenticated user (or empty for anonymous)
+        namespace = get_user_namespace(user)
+
         # Get conversation
         conversation = db.query(ConversationDB).filter(ConversationDB.id == conversation_id).first()
 
@@ -404,7 +421,7 @@ def send_message(
         from agent.agent import run_agent
         result = run_agent(
             question=request.content,
-            namespace=x_user_id,
+            namespace=namespace,
             history=history
         )
 
@@ -416,7 +433,7 @@ def send_message(
             role="assistant",
             content=result["answer"],
             sources=result["sources"],
-            source_details=None,  # Agent uses inline citations [1], [2] in the answer
+            source_details=result.get("source_details"),  # Structured citation data for tooltips
             created_at=datetime.utcnow()
         )
         db.add(ai_message)
@@ -462,7 +479,7 @@ def send_message(
 async def agent_chat(
     request: AgentRequest,
     db: Session = Depends(get_db),
-    x_user_id: str = Header(default="")
+    user: Optional[dict] = Depends(get_current_user)
 ):
     """
     Ask a question using the AI agent (V3).
@@ -486,6 +503,11 @@ async def agent_chat(
     - Simple, direct RAG pipeline (faster)
     - Predictable single-search behavior
 
+    === AUTHENTICATION ===
+
+    Authentication is optional but recommended. Authenticated users
+    get data isolation via their user_id as Pinecone namespace.
+
     === EXAMPLE ===
 
     Request:
@@ -508,6 +530,9 @@ async def agent_chat(
         if not request.question.strip():
             raise HTTPException(status_code=400, detail="Question cannot be empty")
 
+        # Get namespace from authenticated user (or empty for anonymous)
+        namespace = get_user_namespace(user)
+
         # Get conversation history if conversation_id provided
         history = []
         if request.conversation_id:
@@ -523,7 +548,7 @@ async def agent_chat(
         # Run the agent
         result = run_agent(
             question=request.question,
-            namespace=x_user_id,
+            namespace=namespace,
             history=history
         )
 

@@ -39,3 +39,8 @@ tavily-python>=0.3.0
 # V2 - Cloud Storage (optional, choose one based on your cloud provider)
 boto3==1.34.0  # For AWS S3
 # google-cloud-storage==2.14.0  # Uncomment for Google Cloud Storage
+
+# V4 - Authentication (Clerk)
+PyJWT>=2.8.0
+cryptography>=41.0.0
+httpx>=0.25.0  # For async HTTP calls to Clerk API

@@ -46,16 +46,16 @@ const CitationBadge = ({
             [{citationId}]
           </button>
         </TooltipTrigger>
-        <TooltipContent side="top" className="max-w-sm p-3">
+        <TooltipContent side="top" className="max-w-2xl w-[500px] max-h-96 overflow-y-auto p-4">
           <div className="space-y-2">
-            <div className="flex items-center gap-2 text-xs font-medium text-primary">
-              <FileText className="w-3 h-3" />
+            <div className="flex items-center gap-2 text-xs font-medium text-primary sticky top-0 bg-popover pb-2 border-b border-border mb-2">
+              <FileText className="w-3 h-3 flex-shrink-0" />
               <span className="truncate">{sourceDetail.filename}</span>
               {sourceDetail.page && (
-                <span className="text-muted-foreground">| Page {sourceDetail.page}</span>
+                <span className="text-muted-foreground flex-shrink-0">| Page {sourceDetail.page}</span>
               )}
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
+            <p className="text-sm text-muted-foreground leading-relaxed break-words">
               {sourceDetail.text_preview}
             </p>
           </div>

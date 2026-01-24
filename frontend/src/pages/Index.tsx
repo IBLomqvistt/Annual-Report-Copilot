@@ -3,6 +3,13 @@ import { ArrowRight, ArrowLeft, TrendingUp, Zap, Search, Users } from "lucide-re
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import {
+  SignedIn,
+  SignedOut,
+  SignIn,
+  UserButton,
+  useUser,
+} from "@clerk/clerk-react";
+import {
   sendMessage,
   createConversation,
   getConversation,
@@ -34,16 +41,10 @@ const Logo = ({
   size?: "small" | "default" | "large";
   onClick?: () => void;
 }) => {
-  const height = {
-    small: "36px",
-    default: "48px",
-    large: "64px",
-  }[size];
-
-  const minWidth = {
-    small: "160px",
-    default: "200px",
-    large: "260px",
+  const width = {
+    small: "180px",
+    default: "220px",
+    large: "280px",
   }[size];
 
   return (
@@ -54,8 +55,8 @@ const Logo = ({
       <img
         src="/logos/chainiq-logo.png"
         alt="ChainIQ"
-        className="w-auto object-contain"
-        style={{ height, minWidth }}
+        className="h-auto object-contain"
+        style={{ width }}
       />
     </button>
   );
@@ -443,7 +444,37 @@ const Index = () => {
   const hasMessages = messages.length > 0;
 
   return (
-    <div className="min-h-screen bg-[#0a0e1a] flex flex-col">
+    <>
+      {/* Sign-in screen for unauthenticated users */}
+      <SignedOut>
+        <div className="min-h-screen bg-[#0a0e1a] flex flex-col items-center justify-center px-4">
+          <div className="text-center mb-8">
+            <Logo size="large" onClick={() => navigate("/")} />
+            <p className="mt-4 text-lg text-[#94a3b8]">
+              Sign in to start analyzing AI companies
+            </p>
+          </div>
+          <SignIn
+            routing="hash"
+            appearance={{
+              elements: {
+                rootBox: "mx-auto",
+                card: "bg-[#111827] border border-[#1e293b] shadow-xl",
+              },
+            }}
+          />
+          <button
+            onClick={() => navigate("/")}
+            className="mt-6 text-sm text-[#64748b] hover:text-white transition-colors"
+          >
+            ← Back to home
+          </button>
+        </div>
+      </SignedOut>
+
+      {/* Main chat interface for authenticated users */}
+      <SignedIn>
+        <div className="min-h-screen bg-[#0a0e1a] flex flex-col">
       {/* ================================================================== */}
       {/* HEADER */}
       {/* ================================================================== */}
@@ -451,10 +482,20 @@ const Index = () => {
         <div className="max-w-5xl mx-auto px-4 h-full flex items-center justify-between">
           <Logo size="small" onClick={() => navigate("/")} />
 
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-4">
             <span className="text-xs text-[#64748b] hidden sm:block">
               PLTR · SNOW · DDOG · MDB · CRWD
             </span>
+            <SignedIn>
+              <UserButton
+                afterSignOutUrl="/"
+                appearance={{
+                  elements: {
+                    avatarBox: "w-8 h-8",
+                  },
+                }}
+              />
+            </SignedIn>
           </div>
         </div>
       </header>
@@ -608,7 +649,9 @@ const Index = () => {
           </div>
         </div>
       )}
-    </div>
+        </div>
+      </SignedIn>
+    </>
   );
 };
 

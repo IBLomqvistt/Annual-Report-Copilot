@@ -1,4 +1,11 @@
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import {
+  SignInButton,
+  SignedIn,
+  SignedOut,
+  UserButton,
+} from "@clerk/clerk-react";
 import {
   Search,
   Brain,
@@ -10,6 +17,13 @@ import {
   ArrowRight,
   ChevronRight,
 } from "lucide-react";
+import {
+  Carousel,
+  CarouselContent,
+  CarouselItem,
+  type CarouselApi,
+} from "@/components/ui/carousel";
+import Autoplay from "embla-carousel-autoplay";
 
 // ============================================================================
 // COMPONENTS
@@ -31,10 +45,9 @@ const Logo = ({
       <img
         src="/logos/chainiq-logo.png"
         alt="ChainIQ"
-        className="w-auto object-contain"
+        className="h-auto object-contain"
         style={{
-          height: size === "small" ? "36px" : "48px",
-          minWidth: size === "small" ? "160px" : "200px"
+          width: size === "small" ? "180px" : "220px",
         }}
       />
     </button>
@@ -158,10 +171,12 @@ const CompanyCard = ({
   ticker,
   name,
   description,
+  logoUrl,
 }: {
   ticker: string;
   name: string;
   description: string;
+  logoUrl?: string;
 }) => (
   <div
     className="
@@ -170,22 +185,134 @@ const CompanyCard = ({
       hover:border-purple-500/50
       transition-all duration-300
       text-center
+      group
     "
   >
-    <div className="text-2xl md:text-3xl font-bold bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent mb-2">
-      {ticker}
+    {/* Logo or ticker fallback */}
+    <div className="h-10 md:h-12 flex items-center justify-center mb-3">
+      {logoUrl ? (
+        <img
+          src={logoUrl}
+          alt={name}
+          className="h-8 md:h-10 w-auto object-contain brightness-0 invert opacity-70 group-hover:opacity-100 transition-opacity"
+        />
+      ) : (
+        <div className="text-2xl md:text-3xl font-bold bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">
+          {ticker}
+        </div>
+      )}
     </div>
-    <div className="text-white font-semibold mb-1 text-sm md:text-base">{name}</div>
-    <div className="text-xs text-[#64748b] mb-2 md:mb-3">11 filings · 2023-2025</div>
+    <div className="text-white font-semibold mb-2 text-sm md:text-base">{name}</div>
     <div className="text-xs md:text-sm text-[#94a3b8]">{description}</div>
   </div>
 );
+
+// Example Q&A card component for carousel
+const ExampleQACard = ({
+  question,
+  headline,
+  answer,
+}: {
+  question: string;
+  headline: string;
+  answer: string;
+}) => (
+  <div
+    className="
+      rounded-2xl bg-[#111827] border border-[#1e293b]
+      p-4 md:p-6 text-left
+      shadow-2xl shadow-purple-500/10
+      hover:border-purple-500/30 hover:scale-[1.01]
+      transition-all duration-300
+    "
+  >
+    {/* Mock chat header */}
+    <div className="flex items-center gap-2 md:gap-3 mb-4 md:mb-5 pb-3 md:pb-4 border-b border-[#1e293b]">
+      <div className="w-2.5 h-2.5 md:w-3 md:h-3 rounded-full bg-red-500/60" />
+      <div className="w-2.5 h-2.5 md:w-3 md:h-3 rounded-full bg-yellow-500/60" />
+      <div className="w-2.5 h-2.5 md:w-3 md:h-3 rounded-full bg-green-500/60" />
+      <span className="ml-2 md:ml-4 text-xs md:text-sm text-[#64748b]">
+        ChainIQ Chat
+      </span>
+    </div>
+
+    {/* User question */}
+    <div className="flex justify-end mb-3 md:mb-4">
+      <div className="bg-gradient-to-r from-blue-500 to-purple-500 rounded-2xl rounded-br-md px-3 md:px-4 py-2 md:py-3 max-w-[85%] md:max-w-md">
+        <p className="text-xs md:text-sm text-white">{question}</p>
+      </div>
+    </div>
+
+    {/* AI response */}
+    <div className="flex justify-start">
+      <div className="bg-[#1e293b] rounded-2xl rounded-bl-md px-3 md:px-4 py-2 md:py-3 max-w-[90%] md:max-w-lg">
+        <p className="text-xs md:text-sm text-white font-semibold mb-1 md:mb-2">
+          {headline}
+        </p>
+        <p className="text-xs md:text-sm text-[#94a3b8] leading-relaxed">
+          {answer}
+        </p>
+      </div>
+    </div>
+  </div>
+);
+
+// Example Q&As data
+const exampleQAs = [
+  {
+    question: "Compare Palantir and Snowflake's revenue growth in 2024",
+    headline: "Palantir outpaced Snowflake in FY2024 revenue growth",
+    answer:
+      "PLTR grew 29% YoY to $2.87B [1], accelerating from 17% in FY2023. SNOW grew 26% to $3.4B [2], decelerating from 36%...",
+  },
+  {
+    question: "Is Palantir's government business a risk or a moat?",
+    headline: "Government concentration is now a strength, not a weakness",
+    answer:
+      "Gov revenue hit $1.2B (+14% YoY) but now represents only 42% of total [1], down from 56% in 2022. The shift to commercial (58% of revenue, +54% growth) means PLTR gets defense contract stability PLUS enterprise upside...",
+  },
+  {
+    question: "Which company has the strongest net retention and why does it matter?",
+    headline: "Snowflake leads with 127% NRR, but the gap is narrowing",
+    answer:
+      "SNOW's consumption model drives expansion as customers use more compute [1]. DDOG follows at 115% [2], while PLTR improved to 118% [3]. NRR above 120% = customers spend 20%+ more each year without new sales...",
+  },
+  {
+    question: "What's happening with Palantir stock today?",
+    headline: "PLTR is trading at $78.45, up 3.2% on strong volume",
+    answer:
+      "The move follows yesterday's announcement of a $480M Army contract extension [1]. Volume is 1.4x the 30-day average. Analyst sentiment remains bullish with 12 buy ratings vs 4 holds...",
+  },
+];
 
 // ============================================================================
 // MAIN COMPONENT
 // ============================================================================
 const Landing = () => {
   const navigate = useNavigate();
+  const [carouselApi, setCarouselApi] = useState<CarouselApi>();
+  const [currentSlide, setCurrentSlide] = useState(0);
+
+  // Autoplay plugin ref - must be created with useRef to persist across renders
+  const autoplayPlugin = useRef(
+    Autoplay({ delay: 5000, stopOnInteraction: false, stopOnMouseEnter: true })
+  );
+
+  // Update current slide when carousel changes
+  useEffect(() => {
+    if (!carouselApi) return;
+
+    const onSelect = () => {
+      setCurrentSlide(carouselApi.selectedScrollSnap());
+    };
+
+    carouselApi.on("select", onSelect);
+    onSelect(); // Set initial state
+
+    return () => {
+      carouselApi.off("select", onSelect);
+    };
+  }, [carouselApi]);
 
   const scrollToSection = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
@@ -222,11 +349,42 @@ const Landing = () => {
             </button>
           </div>
 
-          <GradientButton onClick={() => navigate("/chat")}>
-            <span className="hidden sm:inline">Try ChainIQ</span>
-            <span className="sm:hidden">Try</span>
-            <ArrowRight className="w-4 h-4" />
-          </GradientButton>
+          <SignedOut>
+            <SignInButton mode="modal">
+              <button
+                className="
+                  px-6 py-2.5 text-sm
+                  bg-gradient-to-r from-blue-500 to-purple-500
+                  text-white font-semibold rounded-full
+                  hover:shadow-lg hover:shadow-purple-500/25
+                  hover:scale-105
+                  transition-all duration-300
+                  flex items-center gap-2
+                "
+              >
+                <span className="hidden sm:inline">Sign In</span>
+                <span className="sm:hidden">Sign In</span>
+              </button>
+            </SignInButton>
+          </SignedOut>
+
+          <SignedIn>
+            <div className="flex items-center gap-3">
+              <GradientButton onClick={() => navigate("/chat")}>
+                <span className="hidden sm:inline">Go to Chat</span>
+                <span className="sm:hidden">Chat</span>
+                <ArrowRight className="w-4 h-4" />
+              </GradientButton>
+              <UserButton
+                afterSignOutUrl="/"
+                appearance={{
+                  elements: {
+                    avatarBox: "w-9 h-9",
+                  },
+                }}
+              />
+            </div>
+          </SignedIn>
         </div>
       </nav>
 
@@ -261,56 +419,76 @@ const Landing = () => {
 
           {/* CTA */}
           <div className="flex flex-col items-center gap-4">
-            <GradientButton size="large" onClick={() => navigate("/chat")}>
-              Try ChainIQ Free <ArrowRight className="w-5 h-5" />
-            </GradientButton>
+            <SignedOut>
+              <SignInButton mode="modal">
+                <button
+                  className="
+                    px-8 py-4 text-lg
+                    bg-gradient-to-r from-blue-500 to-purple-500
+                    text-white font-semibold rounded-full
+                    hover:shadow-lg hover:shadow-purple-500/25
+                    hover:scale-105
+                    transition-all duration-300
+                    flex items-center gap-2
+                  "
+                >
+                  Get Started Free <ArrowRight className="w-5 h-5" />
+                </button>
+              </SignInButton>
+            </SignedOut>
+
+            <SignedIn>
+              <GradientButton size="large" onClick={() => navigate("/chat")}>
+                Go to Chat <ArrowRight className="w-5 h-5" />
+              </GradientButton>
+            </SignedIn>
 
             <p className="text-xs md:text-sm text-[#64748b]">
-              No signup required · 5 companies · 55 SEC filings
+              <SignedOut>
+                Free Google sign-in · 5 companies · 55 SEC filings
+              </SignedOut>
+              <SignedIn>
+                5 companies · 55 SEC filings
+              </SignedIn>
             </p>
           </div>
 
-          {/* Chat Preview Mockup */}
+          {/* Chat Preview Carousel */}
           <div className="mt-12 md:mt-16 relative px-2">
-            <div
-              className="
-                max-w-3xl mx-auto rounded-2xl
-                bg-[#111827] border border-[#1e293b]
-                p-4 md:p-6 text-left
-                shadow-2xl shadow-purple-500/10
-              "
+            <Carousel
+              setApi={setCarouselApi}
+              opts={{
+                loop: true,
+                align: "center",
+              }}
+              plugins={[autoplayPlugin.current]}
+              className="max-w-3xl mx-auto"
             >
-              {/* Mock chat header */}
-              <div className="flex items-center gap-2 md:gap-3 mb-4 md:mb-6 pb-3 md:pb-4 border-b border-[#1e293b]">
-                <div className="w-2.5 h-2.5 md:w-3 md:h-3 rounded-full bg-red-500/60" />
-                <div className="w-2.5 h-2.5 md:w-3 md:h-3 rounded-full bg-yellow-500/60" />
-                <div className="w-2.5 h-2.5 md:w-3 md:h-3 rounded-full bg-green-500/60" />
-                <span className="ml-2 md:ml-4 text-xs md:text-sm text-[#64748b]">
-                  ChainIQ Chat
-                </span>
-              </div>
+              <CarouselContent>
+                {exampleQAs.map((qa, index) => (
+                  <CarouselItem key={index}>
+                    <ExampleQACard {...qa} />
+                  </CarouselItem>
+                ))}
+              </CarouselContent>
+            </Carousel>
 
-              {/* Sample question */}
-              <div className="flex justify-end mb-3 md:mb-4">
-                <div className="bg-gradient-to-r from-blue-500 to-purple-500 rounded-2xl rounded-br-md px-3 md:px-4 py-2 md:py-3 max-w-[85%] md:max-w-md">
-                  <p className="text-xs md:text-sm text-white">
-                    Compare Palantir and Snowflake's revenue growth in 2024
-                  </p>
-                </div>
-              </div>
-
-              {/* Sample response */}
-              <div className="flex justify-start">
-                <div className="bg-[#1e293b] rounded-2xl rounded-bl-md px-3 md:px-4 py-2 md:py-3 max-w-[90%] md:max-w-lg">
-                  <p className="text-xs md:text-sm text-white font-semibold mb-1 md:mb-2">
-                    Palantir outpaced Snowflake in FY2024 revenue growth
-                  </p>
-                  <p className="text-xs md:text-sm text-[#94a3b8]">
-                    PLTR grew 29% YoY to $2.87B [1], accelerating from 17% in
-                    FY2023. SNOW grew 26% to $3.4B [2], decelerating from 36%...
-                  </p>
-                </div>
-              </div>
+            {/* Navigation dots */}
+            <div className="flex justify-center gap-2 mt-6">
+              {exampleQAs.map((_, index) => (
+                <button
+                  key={index}
+                  onClick={() => carouselApi?.scrollTo(index)}
+                  className={`
+                    h-2 rounded-full transition-all duration-300
+                    ${currentSlide === index
+                      ? "w-6 bg-gradient-to-r from-blue-500 to-purple-500"
+                      : "w-2 bg-[#1e293b] hover:bg-[#374151]"
+                    }
+                  `}
+                  aria-label={`Go to example ${index + 1}`}
+                />
+              ))}
             </div>
 
             {/* Glow effect */}
@@ -422,26 +600,31 @@ const Landing = () => {
               ticker="PLTR"
               name="Palantir"
               description="Government & Commercial AI"
+              logoUrl="/logos/palantir.svg"
             />
             <CompanyCard
               ticker="SNOW"
               name="Snowflake"
               description="Data Cloud & AI Infrastructure"
+              logoUrl="/logos/snowflake.svg"
             />
             <CompanyCard
               ticker="DDOG"
               name="Datadog"
               description="Observability & AI Ops"
+              logoUrl="/logos/datadog.svg"
             />
             <CompanyCard
               ticker="MDB"
               name="MongoDB"
               description="Database for AI Apps"
+              logoUrl="/logos/mongodb.svg"
             />
             <CompanyCard
               ticker="CRWD"
               name="CrowdStrike"
               description="AI-Powered Cybersecurity"
+              logoUrl="/logos/crowdstrike.svg"
             />
           </div>
         </div>
@@ -506,12 +689,37 @@ const Landing = () => {
             Ready to upgrade your research?
           </h2>
 
-          <GradientButton size="large" onClick={() => navigate("/chat")}>
-            Try ChainIQ Free <ArrowRight className="w-5 h-5" />
-          </GradientButton>
+          <SignedOut>
+            <SignInButton mode="modal">
+              <button
+                className="
+                  px-8 py-4 text-lg
+                  bg-gradient-to-r from-blue-500 to-purple-500
+                  text-white font-semibold rounded-full
+                  hover:shadow-lg hover:shadow-purple-500/25
+                  hover:scale-105
+                  transition-all duration-300
+                  flex items-center gap-2
+                "
+              >
+                Get Started Free <ArrowRight className="w-5 h-5" />
+              </button>
+            </SignInButton>
+          </SignedOut>
+
+          <SignedIn>
+            <GradientButton size="large" onClick={() => navigate("/chat")}>
+              Go to Chat <ArrowRight className="w-5 h-5" />
+            </GradientButton>
+          </SignedIn>
 
           <p className="mt-4 md:mt-6 text-[#64748b] text-sm md:text-base">
-            No signup required · Start asking questions in seconds
+            <SignedOut>
+              Free Google sign-in · Start asking questions in seconds
+            </SignedOut>
+            <SignedIn>
+              Start asking questions in seconds
+            </SignedIn>
           </p>
         </div>
       </section>
