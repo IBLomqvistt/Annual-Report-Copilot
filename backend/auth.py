@@ -238,8 +238,9 @@ def get_user_namespace(user: Optional[dict]) -> str:
         user: User dict from get_current_user/require_auth, or None for anonymous
 
     Returns:
-        str: User's namespace (user_id if authenticated, empty string if anonymous)
+        str: User's namespace (user_id if authenticated, "chainiq" if anonymous)
     """
     if user and user.get("user_id"):
         return user["user_id"]
-    return ""
+    # Anonymous users get access to the shared "chainiq" namespace with demo documents
+    return "chainiq"
