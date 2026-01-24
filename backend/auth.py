@@ -238,9 +238,9 @@ def get_user_namespace(user: Optional[dict]) -> str:
         user: User dict from get_current_user/require_auth, or None for anonymous
 
     Returns:
-        str: User's namespace (user_id if authenticated, "chainiq" if anonymous)
+        str: "chainiq" namespace where all shared documents are stored
     """
-    if user and user.get("user_id"):
-        return user["user_id"]
-    # Anonymous users get access to the shared "chainiq" namespace with demo documents
+    # For now, ALL users (authenticated or not) share the "chainiq" namespace
+    # This contains the demo SEC filings (PLTR, SNOW, DDOG, MDB, CRWD)
+    # TODO: Implement per-user namespaces when users can upload their own documents
     return "chainiq"
