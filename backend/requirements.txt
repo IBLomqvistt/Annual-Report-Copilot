@@ -21,11 +21,10 @@ sqlalchemy==2.0.25
 aiosqlite==0.19.0
 
 # V2 - Document Parsing (Unstructured.io)
-# Note: For local mode, also install system deps: Tesseract, Poppler
-unstructured[pdf]==0.12.0
-unstructured-client==0.18.0
-pdf2image==1.17.0
-pytesseract==0.3.10
+unstructured>=0.15.0
+unstructured-client>=0.18.0
+pdf2image>=1.17.0
+pytesseract>=0.3.10
 
 # V2 - Hybrid Search
 pinecone-text==0.9.0
