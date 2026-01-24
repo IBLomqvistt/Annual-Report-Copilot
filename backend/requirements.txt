@@ -14,7 +14,7 @@ langgraph-prebuilt>=1.0.0
 pinecone>=8.0.0
 pymupdf==1.23.8
 pdfplumber==0.10.3
-python-dotenv==1.0.0
+python-dotenv>=1.0.1
 
 # V2 - Conversation Memory
 sqlalchemy==2.0.25
