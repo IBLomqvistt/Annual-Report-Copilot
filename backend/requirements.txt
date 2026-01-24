@@ -1,11 +1,41 @@
 fastapi==0.109.0
 uvicorn==0.27.0
 python-multipart==0.0.6
-langchain==0.1.0
-langchain-text-splitters==0.0.1
-langchain-anthropic==0.1.1
-langchain-openai==0.0.5
-langchain-pinecone==0.0.3
-pinecone-client==3.0.0
+
+# V3 - LangChain Agent with LangGraph
+langchain>=1.2.0
+langchain-core>=1.2.0
+langchain-text-splitters>=1.0.0
+langchain-anthropic>=1.0.0
+langchain-openai>=1.0.0
+langchain-pinecone>=0.0.1  # Use older version for Python 3.14 compat
+langgraph>=1.0.0
+langgraph-prebuilt>=1.0.0
+pinecone>=8.0.0
 pymupdf==1.23.8
+pdfplumber==0.10.3
 python-dotenv==1.0.0
+
+# V2 - Conversation Memory
+sqlalchemy==2.0.25
+aiosqlite==0.19.0
+
+# V2 - Document Parsing (Unstructured.io)
+# Note: For local mode, also install system deps: Tesseract, Poppler
+unstructured[pdf]==0.12.0
+unstructured-client==0.18.0
+pdf2image==1.17.0
+pytesseract==0.3.10
+
+# V2 - Hybrid Search
+pinecone-text==0.9.0
+
+# V2 - Reranking
+cohere==5.0.0
+
+# V3.1 - Web Search (Tavily API)
+tavily-python>=0.3.0
+
+# V2 - Cloud Storage (optional, choose one based on your cloud provider)
+boto3==1.34.0  # For AWS S3
+# google-cloud-storage==2.14.0  # Uncomment for Google Cloud Storage

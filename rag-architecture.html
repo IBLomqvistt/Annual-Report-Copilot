@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAG System Architecture</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            padding: 40px 20px;
+            color: #fff;
+        }
+        h1 {
+            text-align: center;
+            margin-bottom: 10px;
+            font-size: 2rem;
+            background: linear-gradient(90deg, #4facfe, #00f2fe);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .subtitle {
+            text-align: center;
+            color: #8892b0;
+            margin-bottom: 40px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .phase {
+            background: rgba(255,255,255,0.05);
+            border-radius: 16px;
+            padding: 30px;
+            margin-bottom: 30px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .phase-title {
+            font-size: 1.2rem;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .phase-number {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 0.9rem;
+        }
+        .flow {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .box {
+            background: rgba(255,255,255,0.1);
+            border-radius: 12px;
+            padding: 20px;
+            min-width: 140px;
+            text-align: center;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            border: 2px solid transparent;
+        }
+        .box:hover {
+            transform: translateY(-5px);
+            border-color: #4facfe;
+            box-shadow: 0 10px 30px rgba(79, 172, 254, 0.2);
+        }
+        .box-icon {
+            font-size: 2rem;
+            margin-bottom: 10px;
+        }
+        .box-title {
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+        .box-desc {
+            font-size: 0.8rem;
+            color: #8892b0;
+        }
+        .arrow {
+            font-size: 1.5rem;
+            color: #4facfe;
+        }
+        .stack-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-top: 20px;
+        }
+        .stack-item {
+            background: linear-gradient(135deg, rgba(79, 172, 254, 0.1) 0%, rgba(0, 242, 254, 0.1) 100%);
+            border-radius: 12px;
+            padding: 20px;
+            border: 1px solid rgba(79, 172, 254, 0.3);
+        }
+        .stack-category {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #4facfe;
+            margin-bottom: 8px;
+        }
+        .stack-name {
+            font-size: 1.1rem;
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+        .stack-why {
+            font-size: 0.85rem;
+            color: #8892b0;
+        }
+        .mvp-timeline {
+            display: flex;
+            justify-content: space-between;
+            position: relative;
+            margin-top: 30px;
+            padding: 20px 0;
+        }
+        .mvp-timeline::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: linear-gradient(90deg, #667eea, #764ba2, #4facfe, #00f2fe);
+            border-radius: 2px;
+        }
+        .timeline-item {
+            text-align: center;
+            position: relative;
+            z-index: 1;
+            flex: 1;
+        }
+        .timeline-dot {
+            width: 20px;
+            height: 20px;
+            background: #4facfe;
+            border-radius: 50%;
+            margin: 0 auto 15px;
+            border: 4px solid #1a1a2e;
+        }
+        .timeline-label {
+            font-size: 0.8rem;
+            color: #8892b0;
+        }
+        .timeline-title {
+            font-weight: 600;
+            margin-top: 5px;
+        }
+        .tooltip {
+            display: none;
+            position: absolute;
+            background: #16213e;
+            border: 1px solid #4facfe;
+            border-radius: 8px;
+            padding: 15px;
+            max-width: 250px;
+            z-index: 100;
+            font-size: 0.85rem;
+        }
+        .legend {
+            display: flex;
+            gap: 30px;
+            justify-content: center;
+            margin-top: 40px;
+            flex-wrap: wrap;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.85rem;
+            color: #8892b0;
+        }
+        .legend-color {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+        }
+        .api-box {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin-top: 30px;
+            flex-wrap: wrap;
+        }
+        .api-item {
+            background: rgba(118, 75, 162, 0.2);
+            border: 1px solid rgba(118, 75, 162, 0.5);
+            border-radius: 8px;
+            padding: 12px 20px;
+            font-size: 0.85rem;
+        }
+        .api-method {
+            color: #00f2fe;
+            font-weight: 600;
+        }
+        .cost-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        .cost-table th, .cost-table td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        .cost-table th {
+            color: #4facfe;
+            font-weight: 600;
+        }
+        .free-badge {
+            background: #10b981;
+            color: #fff;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 0.75rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Annual Report RAG System</h1>
+        <p class="subtitle">Your complete architecture for building an AI-powered report analyzer</p>
+
+        <!-- Phase 1: Ingestion -->
+        <div class="phase">
+            <div class="phase-title">
+                <span class="phase-number">1</span>
+                INGESTION PIPELINE (One-time per document)
+            </div>
+            <div class="flow">
+                <div class="box">
+                    <div class="box-icon">📄</div>
+                    <div class="box-title">PDF Upload</div>
+                    <div class="box-desc">Annual reports</div>
+                </div>
+                <span class="arrow">→</span>
+                <div class="box">
+                    <div class="box-icon">📝</div>
+                    <div class="box-title">Extract Text</div>
+                    <div class="box-desc">PyMuPDF</div>
+                </div>
+                <span class="arrow">→</span>
+                <div class="box">
+                    <div class="box-icon">✂️</div>
+                    <div class="box-title">Chunk</div>
+                    <div class="box-desc">1000 chars each</div>
+                </div>
+                <span class="arrow">→</span>
+                <div class="box">
+                    <div class="box-icon">🔢</div>
+                    <div class="box-title">Embed</div>
+                    <div class="box-desc">OpenAI ada-002</div>
+                </div>
+                <span class="arrow">→</span>
+                <div class="box">
+                    <div class="box-icon">🗄️</div>
+                    <div class="box-title">Store</div>
+                    <div class="box-desc">Pinecone</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Phase 2: Retrieval -->
+        <div class="phase">
+            <div class="phase-title">
+                <span class="phase-number">2</span>
+                RETRIEVAL PIPELINE (Every query)
+            </div>
+            <div class="flow">
+                <div class="box">
+                    <div class="box-icon">💬</div>
+                    <div class="box-title">User Question</div>
+                    <div class="box-desc">"What's revenue?"</div>
+                </div>
+                <span class="arrow">→</span>
+                <div class="box">
+                    <div class="box-icon">🔢</div>
+                    <div class="box-title">Embed Query</div>
+                    <div class="box-desc">Same model</div>
+                </div>
+                <span class="arrow">→</span>
+                <div class="box">
+                    <div class="box-icon">🔍</div>
+                    <div class="box-title">Search Similar</div>
+                    <div class="box-desc">Top 5 chunks</div>
+                </div>
+                <span class="arrow">→</span>
+                <div class="box">
+                    <div class="box-icon">📋</div>
+                    <div class="box-title">Build Context</div>
+                    <div class="box-desc">Combine chunks</div>
+                </div>
+                <span class="arrow">→</span>
+                <div class="box">
+                    <div class="box-icon">🤖</div>
+                    <div class="box-title">Claude</div>
+                    <div class="box-desc">Generate answer</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tech Stack -->
+        <div class="phase">
+            <div class="phase-title">
+                <span class="phase-number">⚙️</span>
+                RECOMMENDED TECH STACK
+            </div>
+            <div class="stack-grid">
+                <div class="stack-item">
+                    <div class="stack-category">Frontend</div>
+                    <div class="stack-name">React (Lovable)</div>
+                    <div class="stack-why">You already know it! Fast prototyping</div>
+                </div>
+                <div class="stack-item">
+                    <div class="stack-category">Backend</div>
+                    <div class="stack-name">Python + FastAPI</div>
+                    <div class="stack-why">Simple, great AI libraries</div>
+                </div>
+                <div class="stack-item">
+                    <div class="stack-category">Vector Database</div>
+                    <div class="stack-name">Pinecone</div>
+                    <div class="stack-why">Free tier, easiest setup</div>
+                </div>
+                <div class="stack-item">
+                    <div class="stack-category">LLM</div>
+                    <div class="stack-name">Claude API</div>
+                    <div class="stack-why">Best reasoning for analysis</div>
+                </div>
+                <div class="stack-item">
+                    <div class="stack-category">Embeddings</div>
+                    <div class="stack-name">OpenAI ada-002</div>
+                    <div class="stack-why">Industry standard, cheap</div>
+                </div>
+                <div class="stack-item">
+                    <div class="stack-category">Framework</div>
+                    <div class="stack-name">LangChain</div>
+                    <div class="stack-why">Connects everything together</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- API Endpoints -->
+        <div class="phase">
+            <div class="phase-title">
+                <span class="phase-number">🔌</span>
+                API ENDPOINTS
+            </div>
+            <div class="api-box">
+                <div class="api-item">
+                    <span class="api-method">POST</span> /ingest
+                    <br><small style="color: #8892b0">Upload & process PDF</small>
+                </div>
+                <div class="api-item">
+                    <span class="api-method">POST</span> /chat
+                    <br><small style="color: #8892b0">Ask questions</small>
+                </div>
+                <div class="api-item">
+                    <span class="api-method">GET</span> /companies
+                    <br><small style="color: #8892b0">List tracked companies</small>
+                </div>
+            </div>
+        </div>
+
+        <!-- MVP Timeline -->
+        <div class="phase">
+            <div class="phase-title">
+                <span class="phase-number">📅</span>
+                MVP TIMELINE (3 Weeks)
+            </div>
+            <div class="mvp-timeline">
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-label">Days 1-2</div>
+                    <div class="timeline-title">Learn RAG</div>
+                </div>
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-label">Days 3-7</div>
+                    <div class="timeline-title">Build Backend</div>
+                </div>
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-label">Week 2</div>
+                    <div class="timeline-title">Frontend</div>
+                </div>
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-label">Week 3</div>
+                    <div class="timeline-title">Automation</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Costs -->
+        <div class="phase">
+            <div class="phase-title">
+                <span class="phase-number">💰</span>
+                ESTIMATED COSTS
+            </div>
+            <table class="cost-table">
+                <tr>
+                    <th>Service</th>
+                    <th>Free Tier</th>
+                    <th>Paid (if needed)</th>
+                </tr>
+                <tr>
+                    <td>Pinecone</td>
+                    <td><span class="free-badge">100K vectors</span></td>
+                    <td>$70/mo for 1M</td>
+                </tr>
+                <tr>
+                    <td>OpenAI Embeddings</td>
+                    <td>—</td>
+                    <td>~$0.05 per report</td>
+                </tr>
+                <tr>
+                    <td>Claude API</td>
+                    <td>—</td>
+                    <td>~$0.01-0.05 per query</td>
+                </tr>
+                <tr>
+                    <td>Railway/Render</td>
+                    <td><span class="free-badge">Limited</span></td>
+                    <td>~$5-20/mo</td>
+                </tr>
+            </table>
+            <p style="margin-top: 15px; color: #8892b0; font-size: 0.9rem;">
+                💡 <strong>MVP estimate:</strong> $20-50/month with moderate usage
+            </p>
+        </div>
+
+        <!-- Legend -->
+        <div class="legend">
+            <div class="legend-item">
+                <div class="legend-color" style="background: #4facfe;"></div>
+                Your code
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #764ba2;"></div>
+                External APIs
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #10b981;"></div>
+                Free services
+            </div>
+        </div>
+    </div>
+</body>
+</html>
