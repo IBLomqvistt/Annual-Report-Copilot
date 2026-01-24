@@ -1,14 +1,7 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, ReactNode } from "react";
 import { ArrowRight, ArrowLeft, TrendingUp, Zap, Search, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
-import {
-  SignedIn,
-  SignedOut,
-  SignIn,
-  UserButton,
-  useUser,
-} from "@clerk/clerk-react";
 import {
   sendMessage,
   createConversation,
@@ -16,6 +9,33 @@ import {
   type SourceDetail,
 } from "@/lib/api";
 import { useConversations } from "@/hooks/useConversations";
+
+// Check if Clerk is available
+const isClerkAvailable = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+
+// Import Clerk components only if available
+import * as ClerkReact from "@clerk/clerk-react";
+
+// Wrapper components that handle missing Clerk gracefully
+const SignedIn = ({ children }: { children: ReactNode }) => {
+  if (!isClerkAvailable) return <>{children}</>;
+  return <ClerkReact.SignedIn>{children}</ClerkReact.SignedIn>;
+};
+
+const SignedOut = ({ children }: { children: ReactNode }) => {
+  if (!isClerkAvailable) return null;
+  return <ClerkReact.SignedOut>{children}</ClerkReact.SignedOut>;
+};
+
+const SignIn = (props: any) => {
+  if (!isClerkAvailable) return null;
+  return <ClerkReact.SignIn {...props} />;
+};
+
+const UserButton = (props: any) => {
+  if (!isClerkAvailable) return null;
+  return <ClerkReact.UserButton {...props} />;
+};
 
 // ============================================================================
 // TYPES

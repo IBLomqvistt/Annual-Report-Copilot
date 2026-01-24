@@ -1,11 +1,5 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  SignInButton,
-  SignedIn,
-  SignedOut,
-  UserButton,
-} from "@clerk/clerk-react";
 import {
   Search,
   Brain,
@@ -17,6 +11,33 @@ import {
   ArrowRight,
   ChevronRight,
 } from "lucide-react";
+
+// Check if Clerk is available
+const isClerkAvailable = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+
+// Import Clerk components only if available
+import * as ClerkReact from "@clerk/clerk-react";
+
+// Wrapper components that handle missing Clerk gracefully
+const SignedIn = ({ children }: { children: ReactNode }) => {
+  if (!isClerkAvailable) return <>{children}</>;
+  return <ClerkReact.SignedIn>{children}</ClerkReact.SignedIn>;
+};
+
+const SignedOut = ({ children }: { children: ReactNode }) => {
+  if (!isClerkAvailable) return null;
+  return <ClerkReact.SignedOut>{children}</ClerkReact.SignedOut>;
+};
+
+const SignInButton = ({ children, mode }: { children: ReactNode; mode?: string }) => {
+  if (!isClerkAvailable) return <>{children}</>;
+  return <ClerkReact.SignInButton mode={mode as any}>{children}</ClerkReact.SignInButton>;
+};
+
+const UserButton = (props: any) => {
+  if (!isClerkAvailable) return null;
+  return <ClerkReact.UserButton {...props} />;
+};
 import {
   Carousel,
   CarouselContent,
