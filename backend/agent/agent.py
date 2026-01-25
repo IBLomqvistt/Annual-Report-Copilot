@@ -435,6 +435,48 @@ def format_steps_for_response(steps: list) -> list[dict]:
 # STREAMING SUPPORT
 # =============================================================================
 
+def _extract_text_from_content(content) -> str:
+    """
+    Extract text from various content formats returned by Claude.
+
+    Content can be:
+    - A plain string
+    - A list of content blocks (dicts or objects)
+    - A ContentBlock object with .text attribute
+    """
+    if isinstance(content, str):
+        return content
+
+    if isinstance(content, list):
+        texts = []
+        for item in content:
+            # Dict with type="text"
+            if isinstance(item, dict):
+                if item.get("type") == "text":
+                    texts.append(item.get("text", ""))
+            # ContentBlock object with .text attribute
+            elif hasattr(item, "text"):
+                texts.append(item.text)
+            # ContentBlock object with .type and check for text type
+            elif hasattr(item, "type") and item.type == "text" and hasattr(item, "text"):
+                texts.append(item.text)
+        return "".join(texts)
+
+    # Single ContentBlock object
+    if hasattr(content, "text"):
+        return content.text
+
+    # Fallback: try to convert to string but avoid [object Object]
+    try:
+        text = str(content)
+        if "[object" not in text.lower():
+            return text
+    except:
+        pass
+
+    return ""
+
+
 async def stream_agent_response(
     question: str,
     namespace: str = "",
@@ -515,18 +557,10 @@ async def stream_agent_response(
                 chunk = event.get("data", {}).get("chunk")
                 if chunk and hasattr(chunk, "content") and chunk.content:
                     content = chunk.content
-                    # Content can be a string OR a list of content blocks
-                    if isinstance(content, str) and content:
-                        full_answer += content
-                        yield {"type": "token", "content": content}
-                    elif isinstance(content, list):
-                        # Extract text from content blocks
-                        for item in content:
-                            if isinstance(item, dict) and item.get("type") == "text":
-                                text = item.get("text", "")
-                                if text:
-                                    full_answer += text
-                                    yield {"type": "token", "content": text}
+                    text = _extract_text_from_content(content)
+                    if text:
+                        full_answer += text
+                        yield {"type": "token", "content": text}
 
             # LLM finished
             elif event_type == "on_chat_model_end":
@@ -535,8 +569,10 @@ async def stream_agent_response(
                 if output and hasattr(output, "content") and output.content:
                     # If we didn't stream tokens (fallback), send the full response
                     if not full_answer:
-                        full_answer = output.content
-                        yield {"type": "token", "content": full_answer}
+                        text = _extract_text_from_content(output.content)
+                        if text:
+                            full_answer = text
+                            yield {"type": "token", "content": text}
 
         # Get source details from RAG tool
         source_details = []
