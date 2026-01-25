@@ -597,6 +597,7 @@ async def agent_chat_stream(
     - {"type": "thinking", "message": "Analyzing..."}
     - {"type": "tool_call", "tool": "rag_search", "args": {...}}
     - {"type": "tool_result", "preview": "Found 10 chunks..."}
+    - {"type": "token", "content": "..."} - STREAMING TEXT CHUNKS
     - {"type": "complete", "answer": "...", "source_details": [...]}
     - {"type": "error", "error": "..."}
     """
@@ -617,7 +618,8 @@ async def agent_chat_stream(
 
     async def event_generator():
         try:
-            for event in stream_agent_response(request.question, namespace, history):
+            # Use async for since stream_agent_response is now an async generator
+            async for event in stream_agent_response(request.question, namespace, history):
                 yield f"data: {json.dumps(event)}\n\n"
         except Exception as e:
             yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"

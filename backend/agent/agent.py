@@ -435,18 +435,19 @@ def format_steps_for_response(steps: list) -> list[dict]:
 # STREAMING SUPPORT
 # =============================================================================
 
-def stream_agent_response(
+async def stream_agent_response(
     question: str,
     namespace: str = "",
     history: list[dict] = None
 ):
     """
-    Generator that yields events as the agent works.
+    Async generator that yields events AND token chunks as the agent works.
 
     Yields events like:
-    - {"type": "thinking", "message": "Searching for revenue data..."}
+    - {"type": "thinking", "message": "Analyzing..."}
     - {"type": "tool_call", "tool": "rag_search", "args": {...}}
     - {"type": "tool_result", "preview": "Found 10 chunks..."}
+    - {"type": "token", "content": "partial text"}  <-- ACTUAL STREAMING
     - {"type": "complete", "answer": "full answer", "source_details": [...]}
 
     Args:
@@ -457,8 +458,6 @@ def stream_agent_response(
     Yields:
         dict: Event objects for real-time streaming
     """
-    import time
-
     logger.info(f"Streaming agent for question: '{question[:50]}...'")
 
     # Create agent
@@ -480,41 +479,73 @@ def stream_agent_response(
     try:
         yield {"type": "thinking", "message": "Analyzing your question..."}
 
-        # Stream agent execution
-        for event in agent.stream({"messages": messages}):
-            if "messages" in event:
-                for msg in event["messages"]:
-                    # Tool call event
-                    if isinstance(msg, AIMessage) and hasattr(msg, 'tool_calls') and msg.tool_calls:
-                        for tc in msg.tool_calls:
-                            yield {
-                                "type": "tool_call",
-                                "tool": tc.get("name"),
-                                "args": tc.get("args", {})
-                            }
+        # Track state
+        full_answer = ""
+        is_final_response = False
+        tool_call_count = 0
 
-                    # Tool result
-                    if hasattr(msg, 'type') and msg.type == 'tool':
-                        yield {"type": "tool_result", "preview": str(msg.content)[:200]}
+        # Use astream_events for token-level streaming
+        async for event in agent.astream_events(
+            {"messages": messages},
+            version="v2"
+        ):
+            event_type = event.get("event")
 
-        # Get final result (need to invoke again to get complete state)
-        result = agent.invoke({"messages": messages})
-        output_messages = result.get("messages", [])
+            # Tool call started
+            if event_type == "on_tool_start":
+                tool_call_count += 1
+                tool_name = event.get("name", "unknown")
+                tool_input = event.get("data", {}).get("input", {})
+                yield {
+                    "type": "tool_call",
+                    "tool": tool_name,
+                    "args": tool_input
+                }
 
-        answer = ""
-        for msg in reversed(output_messages):
-            if isinstance(msg, AIMessage) and msg.content:
-                answer = msg.content
-                break
+            # Tool call finished
+            elif event_type == "on_tool_end":
+                tool_output = event.get("data", {}).get("output", "")
+                yield {
+                    "type": "tool_result",
+                    "preview": str(tool_output)[:300] + "..." if len(str(tool_output)) > 300 else str(tool_output)
+                }
 
-        # Get source details
+            # LLM token streaming - this is the key part!
+            elif event_type == "on_chat_model_stream":
+                chunk = event.get("data", {}).get("chunk")
+                if chunk and hasattr(chunk, "content") and chunk.content:
+                    content = chunk.content
+                    # Content can be a string OR a list of content blocks
+                    if isinstance(content, str) and content:
+                        full_answer += content
+                        yield {"type": "token", "content": content}
+                    elif isinstance(content, list):
+                        # Extract text from content blocks
+                        for item in content:
+                            if isinstance(item, dict) and item.get("type") == "text":
+                                text = item.get("text", "")
+                                if text:
+                                    full_answer += text
+                                    yield {"type": "token", "content": text}
+
+            # LLM finished
+            elif event_type == "on_chat_model_end":
+                # Check if this was the final response
+                output = event.get("data", {}).get("output")
+                if output and hasattr(output, "content") and output.content:
+                    # If we didn't stream tokens (fallback), send the full response
+                    if not full_answer:
+                        full_answer = output.content
+                        yield {"type": "token", "content": full_answer}
+
+        # Get source details from RAG tool
         source_details = []
         if rag_tool and hasattr(rag_tool, '_last_source_details'):
             source_details = rag_tool._last_source_details
 
         yield {
             "type": "complete",
-            "answer": answer,
+            "answer": full_answer,
             "source_details": source_details
         }
 
