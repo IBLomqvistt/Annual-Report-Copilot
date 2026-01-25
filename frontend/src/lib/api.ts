@@ -101,6 +101,15 @@ export interface AskResponse {
   source_details: SourceDetail[];
 }
 
+// Stream event types from the backend
+export type StreamEvent =
+  | { type: "thinking"; message: string }
+  | { type: "tool_call"; tool: string; args: Record<string, unknown> }
+  | { type: "tool_result"; preview: string }
+  | { type: "token"; content: string }
+  | { type: "complete"; answer: string; source_details: SourceDetail[] }
+  | { type: "error"; error: string };
+
 // ============== API Functions ==============
 
 /**
@@ -261,6 +270,81 @@ export async function sendMessage(conversationId: string, content: string): Prom
   }
 
   return response.json();
+}
+
+/**
+ * Send a message with streaming response (Server-Sent Events)
+ * Yields stream events as they arrive from the backend
+ */
+export async function* sendMessageStream(
+  conversationId: string,
+  content: string
+): AsyncGenerator<StreamEvent> {
+  const headers = await buildHeaders();
+
+  const response = await fetch(`${API_BASE}/agent/chat-stream`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      question: content,
+      conversation_id: conversationId,
+    }),
+  });
+
+  if (!response.ok) {
+    const error = await response.text();
+    throw new Error(`Failed to send message: ${error}`);
+  }
+
+  const reader = response.body?.getReader();
+  if (!reader) {
+    throw new Error("No response body");
+  }
+
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+
+      // Parse SSE events from buffer
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || ""; // Keep incomplete line in buffer
+
+      for (const line of lines) {
+        if (line.startsWith("data: ")) {
+          const jsonStr = line.slice(6).trim();
+          if (jsonStr) {
+            try {
+              const event = JSON.parse(jsonStr) as StreamEvent;
+              yield event;
+            } catch (e) {
+              console.warn("Failed to parse SSE event:", jsonStr);
+            }
+          }
+        }
+      }
+    }
+
+    // Process any remaining buffer
+    if (buffer.startsWith("data: ")) {
+      const jsonStr = buffer.slice(6).trim();
+      if (jsonStr) {
+        try {
+          const event = JSON.parse(jsonStr) as StreamEvent;
+          yield event;
+        } catch (e) {
+          console.warn("Failed to parse final SSE event:", jsonStr);
+        }
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 /**

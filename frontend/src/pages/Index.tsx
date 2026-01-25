@@ -3,10 +3,11 @@ import { ArrowRight, ArrowLeft, TrendingUp, Zap, Search, Users } from "lucide-re
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import {
-  sendMessage,
+  sendMessageStream,
   createConversation,
   getConversation,
   type SourceDetail,
+  type StreamEvent,
 } from "@/lib/api";
 import { useConversations } from "@/hooks/useConversations";
 
@@ -256,10 +257,12 @@ const AIMessage = ({
   content,
   sourceDetails,
   isLoading,
+  isStreaming,
 }: {
   content: string;
   sourceDetails?: SourceDetail[];
   isLoading?: boolean;
+  isStreaming?: boolean;
 }) => (
   <div className="flex justify-start mb-4">
     <div
@@ -276,7 +279,7 @@ const AIMessage = ({
         <span className="text-white text-xs font-bold">IQ</span>
       </div>
 
-      {isLoading ? (
+      {isLoading && !content ? (
         <div className="flex items-center gap-3 py-2">
           <div className="flex gap-1">
             <span
@@ -297,6 +300,9 @@ const AIMessage = ({
       ) : (
         <div className="whitespace-pre-wrap">
           {formatMessageContent(content, sourceDetails)}
+          {isStreaming && (
+            <span className="inline-block w-2 h-4 bg-blue-400 animate-pulse ml-0.5" />
+          )}
         </div>
       )}
     </div>
@@ -385,29 +391,85 @@ const Index = () => {
     setInputValue("");
     setIsAsking(true);
 
-    try {
-      const response = await sendMessage(conversationId, content);
-      refetchConversations();
+    // Add placeholder assistant message for streaming
+    const assistantMessageId = `assistant-${Date.now()}`;
+    const placeholderMessage: LocalMessage = {
+      id: assistantMessageId,
+      role: "assistant",
+      content: "",
+    };
+    setMessages((prev) => [...prev, placeholderMessage]);
 
-      const assistantMessage: LocalMessage = {
-        id: response.id,
-        role: "assistant",
-        content: response.content,
-        sources: response.sources || undefined,
-        sourceDetails: response.source_details || undefined,
-      };
-      setMessages((prev) => [...prev, assistantMessage]);
+    try {
+      let streamedContent = "";
+      let sourceDetails: SourceDetail[] = [];
+
+      // Stream the response
+      for await (const event of sendMessageStream(conversationId, content)) {
+        switch (event.type) {
+          case "token":
+            // Append token to the streamed content
+            streamedContent += event.content;
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantMessageId
+                  ? { ...msg, content: streamedContent }
+                  : msg
+              )
+            );
+            break;
+
+          case "complete":
+            // Finalize with source details
+            sourceDetails = event.source_details || [];
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantMessageId
+                  ? {
+                      ...msg,
+                      content: event.answer || streamedContent,
+                      sourceDetails,
+                    }
+                  : msg
+              )
+            );
+            break;
+
+          case "error":
+            console.error("Stream error:", event.error);
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantMessageId
+                  ? { ...msg, content: `Error: ${event.error}` }
+                  : msg
+              )
+            );
+            break;
+
+          case "thinking":
+          case "tool_call":
+          case "tool_result":
+            // Could show these as status updates if desired
+            break;
+        }
+      }
+
+      refetchConversations();
     } catch (error) {
       console.error("Ask error:", error);
       toast.error("Failed to get response. Please check if the backend is running.");
 
-      const errorMessage: LocalMessage = {
-        id: `error-${Date.now()}`,
-        role: "assistant",
-        content:
-          "Sorry, I couldn't connect to the backend. Please ensure the server is running at http://localhost:8000",
-      };
-      setMessages((prev) => [...prev, errorMessage]);
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === assistantMessageId
+            ? {
+                ...msg,
+                content:
+                  "Sorry, I couldn't connect to the backend. Please ensure the server is running.",
+              }
+            : msg
+        )
+      );
     } finally {
       setIsAsking(false);
     }
@@ -597,7 +659,7 @@ const Index = () => {
         ) : (
           /* Conversation View */
           <div className="max-w-3xl mx-auto px-4 pt-6">
-            {messages.map((message) =>
+            {messages.map((message, index) =>
               message.role === "user" ? (
                 <UserMessage key={message.id} content={message.content} />
               ) : (
@@ -605,10 +667,11 @@ const Index = () => {
                   key={message.id}
                   content={message.content}
                   sourceDetails={message.sourceDetails}
+                  isLoading={isAsking && !message.content}
+                  isStreaming={isAsking && index === messages.length - 1 && !!message.content}
                 />
               )
             )}
-            {isAsking && <AIMessage content="" isLoading />}
             <div ref={messagesEndRef} />
           </div>
         )}
