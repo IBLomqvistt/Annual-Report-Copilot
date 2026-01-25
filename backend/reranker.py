@@ -158,6 +158,10 @@ def rerank_documents(
     Returns:
         Reranked list of LangChain Document objects
     """
+    import time
+    rerank_start = time.time()
+    print(f"[TIMING] rerank START ({len(documents)} docs)")
+
     if not RERANK_ENABLED:
         logger.debug("Reranking disabled, returning original documents")
         return documents[:top_n] if top_n else documents
@@ -173,13 +177,15 @@ def rerank_documents(
     # Extract texts for reranking
     texts = [doc.page_content for doc in documents]
 
-    # Rerank
+    # Rerank - this calls Cohere API
+    cohere_start = time.time()
     results = reranker.rerank(
         query=query,
         documents=texts,
         top_n=top_n,
         return_documents=False  # We already have the docs
     )
+    print(f"[TIMING] Cohere API: {time.time() - cohere_start:.2f}s")
 
     # Map back to original documents in new order
     reranked = []
@@ -189,6 +195,7 @@ def rerank_documents(
             reranked.append(documents[idx])
 
     logger.info(f"Reranked {len(documents)} docs to {len(reranked)} most relevant")
+    print(f"[TIMING] rerank END: {time.time() - rerank_start:.2f}s")
 
     return reranked
 

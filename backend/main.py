@@ -391,6 +391,10 @@ async def send_message(
     data isolation via their user_id as namespace.
     """
     try:
+        import time
+        request_start = time.time()
+        print(f"[TIMING] === MESSAGE REQUEST: {request.content[:50]}... ===")
+
         # Get namespace from authenticated user (or empty for anonymous)
         namespace = get_user_namespace(user)
 
@@ -419,11 +423,13 @@ async def send_message(
 
         # Generate AI response with V3 agent (has RAG + web search tools)
         from agent.agent import run_agent
+        agent_start = time.time()
         result = run_agent(
             question=request.content,
             namespace=namespace,
             history=history
         )
+        print(f"[TIMING] run_agent() total: {time.time() - agent_start:.2f}s")
 
         # Save AI response
         ai_message_id = str(uuid.uuid4())
@@ -451,6 +457,7 @@ async def send_message(
         db.commit()
         db.refresh(ai_message)
 
+        print(f"[TIMING] === MESSAGE COMPLETE: {time.time() - request_start:.2f}s ===")
         return MessageResponse(
             id=ai_message.id,
             conversation_id=ai_message.conversation_id,
@@ -524,6 +531,10 @@ async def agent_chat(
     3. Synthesize a comparison with citations
     """
     try:
+        import time
+        request_start = time.time()
+        print(f"[TIMING] === REQUEST RECEIVED: {request.question[:50]}... ===")
+
         # Import here to avoid circular imports and allow V2 to work without agent
         from agent.agent import run_agent, format_steps_for_response
 
@@ -546,15 +557,18 @@ async def agent_chat(
                 ]
 
         # Run the agent
+        agent_start = time.time()
         result = run_agent(
             question=request.question,
             namespace=namespace,
             history=history
         )
+        print(f"[TIMING] run_agent() total: {time.time() - agent_start:.2f}s")
 
         # Format intermediate steps for response
         steps = format_steps_for_response(result.get("intermediate_steps", []))
 
+        print(f"[TIMING] === REQUEST COMPLETE: {time.time() - request_start:.2f}s ===")
         return AgentResponse(
             answer=result["answer"],
             sources=result["sources"],

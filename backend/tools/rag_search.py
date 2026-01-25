@@ -296,6 +296,10 @@ Returns text chunks with [1], [2], [3] citation markers. ALWAYS cite these in yo
         Returns:
             Formatted string with search results and citation info
         """
+        import time
+        tool_start = time.time()
+        print(f"[TIMING] RAGSearchTool START query='{query[:50]}...'")
+
         logger.info(f"RAG Search called: query='{query}', top_k={top_k}, ticker={company_ticker}, quarter={fiscal_quarter}, year={fiscal_year}")
         print(f"[DEBUG] RAG Search: query='{query}', ticker={company_ticker}, quarter={fiscal_quarter}, year={fiscal_year}")
 
@@ -314,12 +318,14 @@ Returns text chunks with [1], [2], [3] citation markers. ALWAYS cite these in yo
         initial_k = top_k * 2 if RERANK_ENABLED else top_k
 
         try:
+            search_start = time.time()
             documents = search_similar(
                 query=query,
                 top_k=initial_k,
                 namespace=self.namespace,
                 metadata_filter=metadata_filter if metadata_filter else None
             )
+            print(f"[TIMING] search_similar call: {time.time() - search_start:.2f}s, returned {len(documents)} docs")
         except Exception as e:
             logger.error(f"Search failed: {e}")
             return f"Error searching annual reports: {str(e)}"
@@ -340,7 +346,9 @@ Returns text chunks with [1], [2], [3] citation markers. ALWAYS cite these in yo
         if RERANK_ENABLED and len(documents) > top_k:
             try:
                 from reranker import rerank_documents
+                rerank_start = time.time()
                 documents = rerank_documents(query, documents, top_n=top_k)
+                print(f"[TIMING] rerank_documents call: {time.time() - rerank_start:.2f}s, down to {len(documents)} docs")
                 logger.info(f"Reranked to {len(documents)} documents")
             except Exception as e:
                 logger.warning(f"Reranking failed, using original order: {e}")
@@ -397,6 +405,7 @@ Returns text chunks with [1], [2], [3] citation markers. ALWAYS cite these in yo
             f"Use citation markers [{start_citation}] through [{end_citation}] when referencing this information.\n\n"
         )
 
+        print(f"[TIMING] RAGSearchTool END: {time.time() - tool_start:.2f}s total")
         return header + formatted_results
 
     async def _arun(

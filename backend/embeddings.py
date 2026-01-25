@@ -160,23 +160,33 @@ def search_similar(query: str, top_k: int = None, filter_source: str = None, nam
         List of the most relevant document chunks
     """
 
+    import time
+    search_start = time.time()
+
     if top_k is None:
         top_k = RETRIEVAL_TOP_K if SEARCH_MODE == "hybrid" else 10
 
     # DEBUG: Log namespace being searched
-    print(f"[PINECONE DEBUG] Searching namespace='{namespace}', query='{query[:50]}...', top_k={top_k}")
+    print(f"[TIMING] search_similar START namespace='{namespace}', query='{query[:50]}...', top_k={top_k}")
     logger.info(f"Searching Pinecone namespace='{namespace}', query='{query[:50]}...', top_k={top_k}")
 
     # Use hybrid search if enabled
     if SEARCH_MODE == "hybrid":
-        return _hybrid_search(query, top_k, filter_source, namespace, metadata_filter)
+        results = _hybrid_search(query, top_k, filter_source, namespace, metadata_filter)
     else:
-        return _vector_search(query, top_k, filter_source, namespace, metadata_filter)
+        results = _vector_search(query, top_k, filter_source, namespace, metadata_filter)
+
+    print(f"[TIMING] search_similar END: {time.time() - search_start:.2f}s, found {len(results)} docs")
+    return results
 
 
 def _vector_search(query: str, top_k: int, filter_source: str = None, namespace: str = "", metadata_filter: dict = None) -> list[Document]:
     """Standard vector similarity search (V1 behavior). V4: Added metadata filtering."""
+    import time
+
+    vs_start = time.time()
     vector_store = get_vector_store(namespace)
+    print(f"[TIMING] get_vector_store: {time.time() - vs_start:.2f}s")
 
     # Build combined filter from filter_source and metadata_filter
     pinecone_filter = {}
@@ -186,6 +196,7 @@ def _vector_search(query: str, top_k: int, filter_source: str = None, namespace:
         pinecone_filter.update(metadata_filter)
 
     # Apply filter if any specified
+    pinecone_start = time.time()
     if pinecone_filter:
         results = vector_store.similarity_search(
             query,
@@ -194,6 +205,7 @@ def _vector_search(query: str, top_k: int, filter_source: str = None, namespace:
         )
     else:
         results = vector_store.similarity_search(query, k=top_k)
+    print(f"[TIMING] Pinecone similarity_search: {time.time() - pinecone_start:.2f}s")
 
     return results
 

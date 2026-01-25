@@ -227,10 +227,14 @@ def run_agent(
     # "NVIDIA's revenue for fiscal 2024 was $60.9 billion [1]..."
     ```
     """
+    import time
+    total_start = time.time()
     logger.info(f"Running agent for question: '{question[:50]}...'")
 
     # === CREATE AGENT ===
+    create_start = time.time()
     agent, tools = create_annual_report_agent(namespace=namespace)
+    print(f"[TIMING] create_agent: {time.time() - create_start:.2f}s")
 
     # Find RAGSearchTool for extracting source_details later
     rag_tool = next((t for t in tools if t.name == "rag_search"), None)
@@ -260,11 +264,14 @@ def run_agent(
 
     # === INVOKE AGENT ===
     try:
+        invoke_start = time.time()
         result = agent.invoke({
             "messages": messages
         })
+        print(f"[TIMING] agent.invoke() (Claude API + tools): {time.time() - invoke_start:.2f}s")
 
         # === EXTRACT ANSWER ===
+        parse_start = time.time()
         # LangGraph returns messages in the result
         output_messages = result.get("messages", [])
 
@@ -350,6 +357,8 @@ def run_agent(
 
                 logger.info(f"Renumbered {len(source_details)} citations: {id_mapping}")
 
+        print(f"[TIMING] parse_results: {time.time() - parse_start:.2f}s")
+        print(f"[TIMING] run_agent TOTAL: {time.time() - total_start:.2f}s")
         return {
             "answer": answer,
             "sources": list(sources),
