@@ -163,6 +163,10 @@ def search_similar(query: str, top_k: int = None, filter_source: str = None, nam
     if top_k is None:
         top_k = RETRIEVAL_TOP_K if SEARCH_MODE == "hybrid" else 10
 
+    # DEBUG: Log namespace being searched
+    print(f"[PINECONE DEBUG] Searching namespace='{namespace}', query='{query[:50]}...', top_k={top_k}")
+    logger.info(f"Searching Pinecone namespace='{namespace}', query='{query[:50]}...', top_k={top_k}")
+
     # Use hybrid search if enabled
     if SEARCH_MODE == "hybrid":
         return _hybrid_search(query, top_k, filter_source, namespace, metadata_filter)

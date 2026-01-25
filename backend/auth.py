@@ -243,4 +243,6 @@ def get_user_namespace(user: Optional[dict]) -> str:
     # For now, ALL users (authenticated or not) share the "chainiq" namespace
     # This contains the demo SEC filings (PLTR, SNOW, DDOG, MDB, CRWD)
     # TODO: Implement per-user namespaces when users can upload their own documents
-    return "chainiq"
+    namespace = "chainiq"
+    print(f"[AUTH DEBUG] get_user_namespace() returning: '{namespace}' for user: {user}")
+    return namespace
