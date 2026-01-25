@@ -432,6 +432,98 @@ def format_steps_for_response(steps: list) -> list[dict]:
 
 
 # =============================================================================
+# STREAMING SUPPORT
+# =============================================================================
+
+def stream_agent_response(
+    question: str,
+    namespace: str = "",
+    history: list[dict] = None
+):
+    """
+    Generator that yields events as the agent works.
+
+    Yields events like:
+    - {"type": "thinking", "message": "Searching for revenue data..."}
+    - {"type": "tool_call", "tool": "rag_search", "args": {...}}
+    - {"type": "tool_result", "preview": "Found 10 chunks..."}
+    - {"type": "complete", "answer": "full answer", "source_details": [...]}
+
+    Args:
+        question: User's question
+        namespace: Pinecone namespace
+        history: Previous conversation messages
+
+    Yields:
+        dict: Event objects for real-time streaming
+    """
+    import time
+
+    logger.info(f"Streaming agent for question: '{question[:50]}...'")
+
+    # Create agent
+    agent, tools = create_annual_report_agent(namespace=namespace)
+    rag_tool = next((t for t in tools if t.name == "rag_search"), None)
+    if rag_tool:
+        rag_tool.reset_source_details()
+
+    # Build messages
+    messages = []
+    if history:
+        for msg in history[-10:]:
+            if msg.get("role") == "user":
+                messages.append(HumanMessage(content=msg["content"]))
+            elif msg.get("role") == "assistant":
+                messages.append(AIMessage(content=msg["content"]))
+    messages.append(HumanMessage(content=question))
+
+    try:
+        yield {"type": "thinking", "message": "Analyzing your question..."}
+
+        # Stream agent execution
+        for event in agent.stream({"messages": messages}):
+            if "messages" in event:
+                for msg in event["messages"]:
+                    # Tool call event
+                    if isinstance(msg, AIMessage) and hasattr(msg, 'tool_calls') and msg.tool_calls:
+                        for tc in msg.tool_calls:
+                            yield {
+                                "type": "tool_call",
+                                "tool": tc.get("name"),
+                                "args": tc.get("args", {})
+                            }
+
+                    # Tool result
+                    if hasattr(msg, 'type') and msg.type == 'tool':
+                        yield {"type": "tool_result", "preview": str(msg.content)[:200]}
+
+        # Get final result (need to invoke again to get complete state)
+        result = agent.invoke({"messages": messages})
+        output_messages = result.get("messages", [])
+
+        answer = ""
+        for msg in reversed(output_messages):
+            if isinstance(msg, AIMessage) and msg.content:
+                answer = msg.content
+                break
+
+        # Get source details
+        source_details = []
+        if rag_tool and hasattr(rag_tool, '_last_source_details'):
+            source_details = rag_tool._last_source_details
+
+        yield {
+            "type": "complete",
+            "answer": answer,
+            "source_details": source_details
+        }
+
+    except Exception as e:
+        logger.error(f"Stream error: {e}", exc_info=True)
+        yield {"type": "error", "error": str(e)}
+
+
+# =============================================================================
 # TESTING
 # =============================================================================
 

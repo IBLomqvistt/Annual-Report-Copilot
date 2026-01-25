@@ -582,6 +582,56 @@ async def agent_chat(
         raise HTTPException(status_code=500, detail=error_detail)
 
 
+# ============== Streaming Agent Endpoint ==============
+
+@app.post("/agent/chat-stream")
+async def agent_chat_stream(
+    request: AgentRequest,
+    db: Session = Depends(get_db),
+    user: Optional[dict] = Depends(get_current_user)
+):
+    """
+    Stream agent responses using Server-Sent Events (SSE).
+
+    Returns a stream of JSON events:
+    - {"type": "thinking", "message": "Analyzing..."}
+    - {"type": "tool_call", "tool": "rag_search", "args": {...}}
+    - {"type": "tool_result", "preview": "Found 10 chunks..."}
+    - {"type": "complete", "answer": "...", "source_details": [...]}
+    - {"type": "error", "error": "..."}
+    """
+    from fastapi.responses import StreamingResponse
+    import json
+    from agent.agent import stream_agent_response
+
+    namespace = get_user_namespace(user)
+
+    # Get conversation history if exists
+    history = []
+    if request.conversation_id:
+        conv = db.query(ConversationDB).filter(
+            ConversationDB.id == request.conversation_id
+        ).first()
+        if conv:
+            history = [{"role": m.role, "content": m.content} for m in conv.messages]
+
+    async def event_generator():
+        try:
+            for event in stream_agent_response(request.question, namespace, history):
+                yield f"data: {json.dumps(event)}\n\n"
+        except Exception as e:
+            yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+        }
+    )
+
+
 # ============== Debug Endpoint ==============
 
 @app.get("/debug/features")
